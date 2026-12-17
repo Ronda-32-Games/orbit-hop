@@ -65,3 +65,21 @@ export async function sendAlerts(db: D1, bot: BotCall, name: string, label: stri
   }
   return sent;
 }
+
+export const PAGES = 'https://ronda-32-games.github.io/orbit-hop/';
+export const CARD_IMAGE = `${PAGES}share-card.jpg`;
+
+export function cardCaption(name: string, label: string): string {
+  return `${name} reached planet ${label} in today's Orbit Hop. Can you beat it?`;
+}
+
+/** Mensaje de la tarjeta para savePreparedInlineMessage: foto, texto y ▶ Play con c_<código>. */
+export function cardMessage(uid: number, now: number, name: string, label: string, code: string) {
+  return {
+    user_id: uid, allow_user_chats: true, allow_group_chats: true, allow_channel_chats: true,
+    result: {
+      type: 'photo', id: `c${uid}-${now}`, photo_url: CARD_IMAGE, thumbnail_url: CARD_IMAGE,
+      caption: cardCaption(name, label), reply_markup: PLAY_BUTTON(`${GAME_LINK}?startapp=c_${code}`),
+    },
+  };
+}

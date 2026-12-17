@@ -295,3 +295,40 @@ test('POST /api/alerts cambia alerts_on y can_write', async () => {
   const bad = await call('/api/alerts', { on: 'yes' }, T0, 10);
   assert.equal(bad.status, 400);
 });
+
+// ---- Task 5 -------------------------------------------------------------------
+
+test('arma la tarjeta con foto, texto y botón Play con el código del que desafía', async () => {
+  const env = makeEnv(), fb = fakeBot(), { call, playDaily } = mk(env, fb.bot);
+  const { r, end } = await playDaily(NACHO);
+  const code = (await call('/api/session', {}, end, NACHO)).data.refCode;
+  const res = await call('/api/share', {}, end, NACHO);
+  assert.deepEqual([res.status, res.data], [200, { ok: true, id: 'prep-1' }]);
+  const c = fb.log.filter(x => x.method === 'savePreparedInlineMessage');
+  assert.equal(c.length, 1);
+  const b = c[0]!.body;
+  assert.equal(b.user_id, 10);
+  assert.equal(b.allow_user_chats, true);
+  assert.equal(b.allow_group_chats, true);
+  assert.equal(b.result.type, 'photo');
+  assert.equal(b.result.photo_url, 'https://ronda-32-games.github.io/orbit-hop/share-card.jpg');
+  assert.equal(b.result.thumbnail_url, 'https://ronda-32-games.github.io/orbit-hop/share-card.jpg');
+  assert.equal(b.result.caption, `Nacho R. reached planet ${r.result.label} in today's Orbit Hop. Can you beat it?`);
+  assert.deepEqual(b.result.reply_markup, { inline_keyboard: [[{ text: '▶ Play', url: `https://t.me/ronda32games_bot/orbithop?startapp=c_${code}` }]] });
+  assert.ok(b.result.id.length > 0 && b.result.id.length <= 64);
+});
+
+test('sin Daily hoy no hay tarjeta', async () => {
+  const env = makeEnv(), fb = fakeBot(), { call } = mk(env, fb.bot);
+  await call('/api/session', {}, T0, 10);
+  const res = await call('/api/share', {}, T0, 10);
+  assert.deepEqual([res.status, res.data.reason], [409, 'no_daily']);
+  assert.equal(fb.log.length, 0);
+});
+
+test('si Telegram falla responde 502', async () => {
+  const env = makeEnv(), fb = fakeBot(() => ({ ok: false, status: 400 })), { call, playDaily } = mk(env, fb.bot);
+  const { end } = await playDaily(10);
+  const res = await call('/api/share', {}, end, 10);
+  assert.deepEqual([res.status, res.data.reason], [502, 'bot']);
+});

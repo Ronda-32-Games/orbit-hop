@@ -20,7 +20,7 @@
  * queda cerrada en D1), no menos tiempo real que el de la partida, token de 30 min como mucho.
  */
 import { compareResults, RULES, RULES_VERSION, type Result, validate } from '../rules/index.ts';
-import { alertRecipients, type BotCall, botCall, sendAlerts } from './bot.ts';
+import { alertRecipients, type BotCall, botCall, cardMessage, sendAlerts } from './bot.ts';
 import { boards } from './boards.ts';
 import type { D1, D1Stmt } from './d1.ts';
 import { REPORTS, toCsv } from './stats.ts';
@@ -343,6 +343,19 @@ function later(deps: Deps, p: Promise<unknown>) {
   if (deps.defer) deps.defer(safe);
 }
 
+/** Prepara la tarjeta del desafío; el juego la manda con WebApp.shareMessage(id). */
+async function share(env: Env, uid: number, now: number, deps: Deps) {
+  const me = await env.DB.prepare(
+    `SELECT u.name, u.ref_code, b.planet, b.label FROM users u JOIN daily_best b ON b.user_id = u.id AND b.day = ?2 WHERE u.id = ?1`,
+  ).bind(uid, utcDay(now)).first<{ name: string; ref_code: string | null; planet: number; label: string | null }>();
+  if (!me || !me.ref_code) throw new HttpError(409, 'no_daily');
+  const res = await (deps.bot ?? botCall(env.BOT_TOKEN))('savePreparedInlineMessage',
+    cardMessage(uid, now, me.name, me.label || String(me.planet), me.ref_code));
+  const id = (res.result as { id?: unknown } | undefined)?.id;
+  if (!res.ok || typeof id !== 'string') throw new HttpError(502, 'bot');
+  return { ok: true, id };
+}
+
 async function alerts(env: Env, uid: number, body: Record<string, unknown>) {
   const { on, canWrite } = body;
   if ((on !== undefined && typeof on !== 'boolean') || (canWrite !== undefined && canWrite !== true)) throw new HttpError(400, 'bad_alerts');
@@ -374,6 +387,7 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
       return startDaily(env, u, now);
     case '/api/finish': return finishDaily(env, u, body, now, deps);
     case '/api/alerts': return alerts(env, u.id, body);
+    case '/api/share': return share(env, u.id, now, deps);
     case '/api/boards': return { ok: true, boards: await boards(env.DB, u.id, utcDay(now)) };
     case '/api/practice': return practice(env, u, body, now);
     case '/api/event': return report(env, u, body, now);
