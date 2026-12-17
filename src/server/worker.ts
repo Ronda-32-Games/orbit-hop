@@ -95,12 +95,18 @@ async function upsertUser(env: Env, u: TgUser, now: number) {
 const CHALLENGE_RE = /^c_([a-z0-9]{10})$/;
 const GROUP_CHATS = new Set(['group', 'supergroup']);
 
+/** chat_instance si el juego se abrió desde un grupo, si no null. */
+function groupOf(init: URLSearchParams): string | null {
+  const chatType = init.get('chat_type'), chatInstance = init.get('chat_instance');
+  return chatType && GROUP_CHATS.has(chatType) && chatInstance ? chatInstance.slice(0, 64) : null;
+}
+
 /** Vincula amigos por tarjeta (c_<código>) y anota el grupo. Devuelve quién desafió, si hay. */
 async function link(env: Env, uid: number, init: URLSearchParams, now: number) {
-  const chatType = init.get('chat_type'), chatInstance = init.get('chat_instance');
-  if (chatType && GROUP_CHATS.has(chatType) && chatInstance) {
+  const chat = groupOf(init);
+  if (chat) {
     await env.DB.prepare(`INSERT OR IGNORE INTO group_members (chat_instance, user_id, joined_at) VALUES (?1, ?2, ?3)`)
-      .bind(chatInstance.slice(0, 64), uid, now).run();
+      .bind(chat, uid, now).run();
   }
   const m = CHALLENGE_RE.exec(init.get('start_param') ?? '');
   if (!m) return null;
@@ -172,7 +178,7 @@ async function session(env: Env, u: TgUser, init: URLSearchParams, now: number) 
   return {
     ok: true, user: { name: displayName(u) }, tutorialDone: me?.tutorial_done === 1, daily: await dailyState(env, u.id, now), rulesVersion: RULES_VERSION,
     refCode: me?.ref_code ?? '', alertsOn: me?.alerts_on === 1, canWrite: me?.can_write === 1, challenger,
-    boards: await boards(env.DB, u.id, utcDay(now)),
+    boards: await boards(env.DB, u.id, utcDay(now), groupOf(init)),
   };
 }
 
@@ -198,7 +204,7 @@ async function startDaily(env: Env, u: TgUser, now: number) {
   return { ok: true, seed, day: st.day, token, rulesVersion: RULES_VERSION, attemptsLeft: st.attemptsLeft - 1 };
 }
 
-async function finishDaily(env: Env, u: TgUser, body: Record<string, unknown>, now: number, deps: Deps) {
+async function finishDaily(env: Env, u: TgUser, body: Record<string, unknown>, now: number, deps: Deps, chat: string | null = null) {
   const t = await readTicket(String(body.token ?? ''), env.TOKEN_SECRET);
   if (!t) throw new HttpError(400, 'bad_token');
   if (t.uid !== u.id) throw new HttpError(403, 'wrong_user');
@@ -243,7 +249,7 @@ async function finishDaily(env: Env, u: TgUser, body: Record<string, unknown>, n
   }
   const st = await dailyState(env, u.id, now);
   if (st.attemptsLeft === 0) await bump(env, u.id, 'no_attempts', now);
-  return { ok: true, result: r, checksumMatch: out.checksumMatch, day: t.day, improved, daily: st, boards: await boards(env.DB, u.id, t.day) };
+  return { ok: true, result: r, checksumMatch: out.checksumMatch, day: t.day, improved, daily: st, boards: await boards(env.DB, u.id, t.day, chat) };
 }
 
 async function practice(env: Env, u: TgUser, body: Record<string, unknown>, now: number) {
@@ -392,10 +398,10 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
     case '/api/start':
       if (body.mode !== 'daily') throw new HttpError(400, 'bad_mode');
       return startDaily(env, u, now);
-    case '/api/finish': return finishDaily(env, u, body, now, deps);
+    case '/api/finish': return finishDaily(env, u, body, now, deps, groupOf(init));
     case '/api/alerts': return alerts(env, u.id, body);
     case '/api/share': return share(env, u.id, now, deps);
-    case '/api/boards': return { ok: true, boards: await boards(env.DB, u.id, utcDay(now)) };
+    case '/api/boards': return { ok: true, boards: await boards(env.DB, u.id, utcDay(now), groupOf(init)) };
     case '/api/practice': return practice(env, u, body, now);
     case '/api/event': return report(env, u, body, now);
     case '/api/me/delete': return deleteMe(env, u.id);

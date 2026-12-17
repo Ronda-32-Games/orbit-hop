@@ -174,6 +174,34 @@ test('Friends muestra a vos y a tus amigos con puntaje hoy, en orden de ranking'
   assert.equal(s.data.boards.friends.length, 3);
 });
 
+test('abrir desde un grupo trae el ranking de ese grupo solo', async () => {
+  const env = makeEnv(), { call } = mk(env);
+  seed(env, 10, 'Me', 12, 900); seed(env, 11, 'Buddy', 15, 100); seed(env, 12, 'Other', 20, 100); seed(env, 13, 'Friend', 30, 100);
+  group(env, '-1', 10, 11); group(env, '-2', 10, 12); befriend(env, 10, 13);
+  const who = { uid: 10, chatType: 'supergroup', chatInstance: '-1' };
+  const r = await call('/api/boards', {}, T0, who);
+  assert.deepEqual(r.data.boards.group.map((x: any) => [x.name, x.me]), [['Buddy', false], ['Me', true]]);
+  assert.equal(r.data.boards.friends.length, 4);
+  const s = await call('/api/session', {}, T0, who);
+  assert.deepEqual(s.data.boards.group.map((x: any) => x.name), ['Buddy', 'P10']);
+});
+
+test('sin grupo (chat privado) el ranking de grupo es null', async () => {
+  const env = makeEnv(), { call } = mk(env);
+  seed(env, 10, 'Me', 12, 900); group(env, '-1', 10);
+  const r = await call('/api/boards', {}, T0, { uid: 10, chatType: 'private', chatInstance: '-1' });
+  assert.equal(r.data.boards.group, null);
+  const n = await call('/api/boards', {}, T0, 10);
+  assert.equal(n.data.boards.group, null);
+});
+
+test('terminar el Daily desde un grupo devuelve el ranking del grupo', async () => {
+  const env = makeEnv(), { playDaily } = mk(env);
+  seed(env, 11, 'Buddy', 999, 100); group(env, '-1', 11);
+  const { f } = await playDaily({ uid: 10, chatType: 'group', chatInstance: '-1' });
+  assert.deepEqual(f.data.boards.group.map((x: any) => [x.name, x.me]), [['Buddy', false], ['P10', true]]);
+});
+
 test('World trae hasta 50', async () => {
   const env = makeEnv(), { call } = mk(env);
   for (let i = 0; i < 55; i++) seed(env, 100 + i, `P${i}`, i, i * 10);

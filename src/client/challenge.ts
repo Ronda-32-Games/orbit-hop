@@ -7,7 +7,8 @@ export const PAGES = 'https://ronda-32-games.github.io/orbit-hop/';
 export const STORY_IMAGE = `${PAGES}share-story.jpg`;
 
 export interface BoardRow { name: string; planet: number; label: string | null; score: number; me: boolean }
-export interface Boards { friends: BoardRow[]; world: BoardRow[]; friendRank: number | null }
+/** group: ranking del grupo desde el que se abrió el juego; null fuera de un grupo. */
+export interface Boards { friends: BoardRow[]; world: BoardRow[]; group?: BoardRow[] | null; friendRank: number | null }
 
 /** Código del que desafía en start_param (c_<10 caracteres a-z0-9>), o null. */
 export function parseChallenge(startParam: string): string | null {

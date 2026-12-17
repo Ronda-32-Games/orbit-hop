@@ -1,5 +1,5 @@
 /**
- * Desafío del Daily en pantalla: tabla Friends/World, botón Challenge friends (tarjeta con
+ * Desafío del Daily en pantalla: tabla Group/Friends/World (Group solo si se abrió desde un grupo), botón Challenge friends (tarjeta con
  * shareMessage y link de respaldo), historia, cartel de quien te desafió e interruptor de avisos.
  * Si algo de Telegram falta o falla, se cae al link simple sin mostrar error.
  */
@@ -9,7 +9,7 @@ import { tg } from './env.ts';
 
 interface Store { get<T>(k: string): T | null; set(k: string, v: unknown): void }
 type Where = 'm' | 'r';
-type Tab = 'friends' | 'world';
+type Tab = 'group' | 'friends' | 'world';
 const ASKED_WRITE = 'oh.askedWrite';
 /** si el servidor no arma la tarjeta en este tiempo, se usa el link simple */
 const SHARE_TIMEOUT_MS = 3000;
@@ -21,15 +21,26 @@ export function makeSocial(store: Store) {
   const me = { name: '', refCode: '', label: '', canWrite: false, alertsOn: true };
   const boards: Record<Where, Boards | null> = { m: null, r: null };
   let tab: Tab = 'friends';
+  /** abierto desde un grupo: arranca en la pestaña Group una sola vez, después manda la elección del jugador */
+  let groupFirst = true;
+  function pickTab(b: Boards) {
+    if (b.group && groupFirst) { tab = 'group'; groupFirst = false; }
+    if (tab === 'group' && !b.group) tab = 'friends';
+  }
 
   function render(where: Where) {
     const box = el(`${where}-board`), b = boards[where];
     if (!b) { box.hidden = true; return; }
     box.hidden = false;
-    box.querySelectorAll<HTMLButtonElement>('.tab').forEach(t => t.classList.toggle('on', t.dataset.t === tab));
+    pickTab(b);
+    box.querySelectorAll<HTMLButtonElement>('.tab').forEach(t => {
+      t.classList.toggle('on', t.dataset.t === tab);
+      if (t.dataset.t === 'group') t.hidden = !b.group;
+    });
     const lines = box.querySelector('.lines')!;
     if (tab === 'friends' && !hasOthers(b)) lines.textContent = 'No friends yet. Challenge someone!';
-    else lines.textContent = boardLines(tab === 'friends' ? b.friends : b.world).join('\n') || 'No scores yet today.';
+    else if (tab === 'group' && !b.group!.some(r => !r.me)) lines.textContent = 'Nobody else in this group has played today. Challenge them!';
+    else lines.textContent = boardLines(tab === 'group' ? b.group! : tab === 'friends' ? b.friends : b.world).join('\n') || 'No scores yet today.';
   }
   for (const where of ['m', 'r'] as const) {
     el(`${where}-board`).querySelectorAll<HTMLButtonElement>('.tab').forEach(t => {
