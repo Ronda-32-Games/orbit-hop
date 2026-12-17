@@ -53,6 +53,9 @@ Cloudflare Worker + D1 (`src/server`, `migrations/`). Todo pedido del juego llev
 | `POST /api/finish` | rehace la partida, la cierra (token de un solo uso) y guarda el mejor del día |
 | `POST /api/practice` | cada Practice terminada: el servidor la rehace y la guarda (marca `clean`) |
 | `POST /api/event` | lo que avisa el juego cada 60 s: segundos visibles, Practice empezadas, pausas |
+| `POST /api/boards` | rankings del Daily de hoy: Friends (amigos por tarjeta + compañeros de grupo) y World (50 primeros) |
+| `POST /api/share` | arma la tarjeta del desafío con `savePreparedInlineMessage`; el juego la manda con `shareMessage` |
+| `POST /api/alerts` | `{ on }` prende o apaga el aviso "te pasaron"; `{ canWrite: true }` anota que el jugador dio permiso al bot |
 | `POST /api/me/delete` | borra todo lo de quien pide (el juego ya no tiene botón: el pedido llega al bot o al mail y se borra a mano) |
 | `GET /api/stats/<informe>.csv\|.json` | informes sin nombres, con `Authorization: Bearer STATS_TOKEN` |
 
@@ -63,6 +66,15 @@ El tracking corre solo dentro de Telegram y fuera del modo de prueba. Plazos (DE
 ### Publicación
 
 Un push a `main` prueba todo y publica el juego en Pages. Si el repo tiene el secreto `CLOUDFLARE_API_TOKEN`, también publica el Worker: busca o crea la base D1 `orbit-hop`, aplica las migraciones, despliega y carga los secretos. `TOKEN_SECRET` y `DAILY_SECRET` los genera solo la primera vez; `BOT_TOKEN` (el de @ronda32games_bot) y `STATS_TOKEN` salen de los secretos del repo.
+
+## Desafío del Daily
+
+Diseño: `docs/superpowers/specs/2026-12-17-daily-challenge-design.md`.
+
+- **Challenge friends** (resultado del Daily) manda una tarjeta con foto y botón ▶ Play al link directo con `startapp=c_<código>`. Si el Telegram es viejo o falla, abre `t.me/share/url` con el mismo link.
+- Quien abre la tarjeta queda amigo de quien la mandó, para siempre. Quien abre el juego desde un grupo queda anotado en ese grupo (`chat_instance`) y cuenta como amigo de los demás del grupo.
+- **Aviso "te pasaron":** cuando alguien mejora su Daily, el bot avisa a cada amigo o compañero de grupo que ya jugó hoy, que quedó atrás y que antes estaba adelante o empatado. Máximo 40 por partida; empatar no es pasar. Necesita que el jugador haya dado permiso al bot (`allows_write_to_pm` o `requestWriteAccess`).
+- Imágenes: `src/client/pages/share-card.jpg` (640×360) y `share-story.jpg` (1080×1920), hechas con un cuadro del clip `promo/orbit-hop/clips/day7-beat-my-score.mp4`. Se pueden reemplazar por otras del mismo tamaño.
 
 ## Sonido
 

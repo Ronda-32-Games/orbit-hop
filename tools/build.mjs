@@ -20,6 +20,8 @@ if (args.has('--worker')) {
   copyFileSync('src/client/index.html', 'dist/index.html');
   // privacidad y tablero de números (el tablero lleva la dirección del servidor, nunca un secreto)
   copyFileSync('src/client/pages/privacy.html', 'dist/privacy.html');
+  // imágenes de la tarjeta del desafío y de la historia (las pide Telegram por URL pública)
+  for (const f of ['share-card.jpg', 'share-story.jpg']) copyFileSync(`src/client/pages/${f}`, `dist/${f}`);
   writeFileSync('dist/stats.html', readFileSync('src/client/pages/stats.html', 'utf8').replace('__API_URL__', api));
   const opts = {
     entryPoints: ['src/client/main.ts'], bundle: true, format: 'esm', target: 'es2020',
