@@ -14,6 +14,7 @@ import { Sound } from './audio.ts';
 import { countdownBeep, cuesFor, musicIntensity } from './cues.ts';
 import { planTutorial, type TutorialPlan, TutorialRun } from './tutorial.ts';
 import { advance, START_ACC } from './clock.ts';
+import { FrameStats, gpuName } from './framestats.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -39,6 +40,8 @@ const DT = 1 / rules.tickHz;
 const PAUSE_GAP_S = 1; // DEC-039: un salto de más de 1 s pausa sin descontar
 let acc = START_ACC(DT), last = performance.now();
 let fps = 0, fpsMin = 999, frames = 0, fpsT = 0;
+const frameStats = new FrameStats();
+const gpu = mode.test ? gpuName() : '';
 
 // ---- pantallas ----------------------------------------------------------
 function show(id: string | null) {
@@ -54,7 +57,7 @@ function newSeed(): number {
 function begin(seed: number) {
   s = newGame(seed, rules, true);
   taps = []; pendingTap = false; acc = START_ACC(DT); last = performance.now();
-  fpsMin = 999; fps = 0;
+  fpsMin = 999; fps = 0; frameStats.reset();
   renderer.reset(s);
   startedAt = Date.now();
   phase = 'playing';
@@ -302,6 +305,7 @@ function frame(now: number) {
       if (beep !== null) sound.beep(beep);
       drainEvents();
     }
+    if (mode.test) frameStats.record(d * 1000, adv.steps);
     sound.setIntensity(musicIntensity(s.ticksLeft, rules.tickHz));
     if (s.ended) void finish();
     meter(d);
@@ -347,6 +351,8 @@ function hud() {
   H.pu.textContent = pu.join('  ');
   if (mode.test) {
     H.ms.textContent = `fps ${fps.toFixed(0)} · min ${fpsMin === 999 ? '—' : fpsMin.toFixed(0)} · seed ${s.seed} · tick ${s.tick} · taps ${taps.length} · ${s.checksum.toString(16)}${mode.roundS ? ` · round ${mode.roundS}s` : ''}`;
+    const f = frameStats.summary(), cv = $<HTMLCanvasElement>('c');
+    H.ms.textContent += ` · ${f.hz}Hz · slow ${f.slow} · worst ${f.worstMs}ms · uneven ${f.uneven} · ${cv.width}x${cv.height}@${devicePixelRatio} · ${gpu}`;
   }
 }
 
