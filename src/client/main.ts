@@ -13,6 +13,7 @@ import { runSelftest } from './selftest.ts';
 import { Sound } from './audio.ts';
 import { countdownBeep, cuesFor, musicIntensity } from './cues.ts';
 import { planTutorial, type TutorialPlan, TutorialRun } from './tutorial.ts';
+import { advance, START_ACC } from './clock.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -36,7 +37,7 @@ renderer.reset(s);
 
 const DT = 1 / rules.tickHz;
 const PAUSE_GAP_S = 1; // DEC-039: un salto de más de 1 s pausa sin descontar
-let acc = 0, last = performance.now();
+let acc = START_ACC(DT), last = performance.now();
 let fps = 0, fpsMin = 999, frames = 0, fpsT = 0;
 
 // ---- pantallas ----------------------------------------------------------
@@ -52,7 +53,7 @@ function newSeed(): number {
 
 function begin(seed: number) {
   s = newGame(seed, rules, true);
-  taps = []; pendingTap = false; acc = 0; last = performance.now();
+  taps = []; pendingTap = false; acc = START_ACC(DT); last = performance.now();
   fpsMin = 999; fps = 0;
   renderer.reset(s);
   startedAt = Date.now();
@@ -114,7 +115,7 @@ function maybeTutorial(next: () => void, force = false): boolean {
   afterTut = next;
   s = tut.s;
   renderer.reset(s);
-  acc = 0; last = performance.now();
+  acc = START_ACC(DT); last = performance.now();
   phase = 'tutorial';
   show(null);
   $('hud').hidden = true;
@@ -220,7 +221,7 @@ function savePracticeBest(r: Result) {
 function onPress(e: Event) {
   if (phase === 'tutorial') { e.preventDefault(); endTutorial(!tut?.done); return; }
   if (phase === 'playing') { pendingTap = true; e.preventDefault(); }
-  else if (phase === 'paused') { phase = 'playing'; sound.setMode('play'); last = performance.now(); acc = 0; show(null); e.preventDefault(); }
+  else if (phase === 'paused') { phase = 'playing'; sound.setMode('play'); last = performance.now(); acc = START_ACC(DT); show(null); e.preventDefault(); }
 }
 $('c').addEventListener('pointerdown', e => { if (e.isPrimary) onPress(e); });
 $('pause').addEventListener('pointerdown', onPress);
@@ -282,14 +283,14 @@ function frame(now: number) {
   let d = (now - last) / 1000;
   last = now;
   if (phase === 'tutorial' && tut) {
-    acc += Math.min(d, 0.25);
-    while (acc >= DT) { tut.tick(); acc -= DT; drainEvents(); }
+    const adv = advance(acc, d, DT); acc = adv.acc;
+    for (let i = 0; i < adv.steps; i++) { tut.tick(); drainEvents(); }
     tutorialFrame();
   }
   if (phase === 'playing') {
     if (d > PAUSE_GAP_S) { pause(); d = 0; }
-    acc += Math.min(d, 0.25);
-    while (acc >= DT && !s.ended) {
+    const adv = advance(acc, d, DT); acc = adv.acc;
+    for (let i = 0; i < adv.steps && !s.ended; i++) {
       if (pendingTap) {
         pendingTap = false;
         const t = s.tick;
@@ -299,7 +300,6 @@ function frame(now: number) {
       step(s);
       const beep = countdownBeep(before, s.ticksLeft, rules.tickHz);
       if (beep !== null) sound.beep(beep);
-      acc -= DT;
       drainEvents();
     }
     sound.setIntensity(musicIntensity(s.ticksLeft, rules.tickHz));
