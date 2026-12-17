@@ -7,6 +7,7 @@ import { label, makeRules, newGame, RULES, resultOf, step, tap, type GameState, 
 import { API_URL, haptic, initTelegram, readTestMode, storage, tg } from './env.ts';
 import { dailyAvailable, type DailyState, finishDaily, startDaily } from './api.ts';
 import { makeTracker } from './track.ts';
+import { makeSocial } from './social.ts';
 import { PU_STYLE, Renderer } from './render.ts';
 import { runSelftest } from './selftest.ts';
 import { Sound } from './audio.ts';
@@ -22,6 +23,7 @@ const rules = mode.roundS !== null ? makeRules({ roundS: mode.roundS }) : RULES;
 const renderer = new Renderer($<HTMLCanvasElement>('c'));
 const track = makeTracker(mode);
 const sound = new Sound(store);
+const social = makeSocial(store);
 
 type Phase = 'menu' | 'loading' | 'tutorial' | 'playing' | 'paused' | 'result';
 let phase: Phase = 'menu';
@@ -155,7 +157,11 @@ function setDaily(st: DailyState | null) {
 
 async function refreshDaily() {
   if (!dailyAvailable(mode)) return setDaily(null);
-  if (track.on) return setDaily(await track.daily());
+  if (track.on) {
+    const sess = await track.session();
+    social.onSession(sess);
+    return setDaily(sess?.daily ?? null);
+  }
   // modo de prueba: sin sesión, solo se mira que el servidor responda
   try {
     const ok = (await fetch(API_URL + '/api/health')).ok;
@@ -177,6 +183,7 @@ async function finish() {
   $('r-line').textContent = `${r.score} pts · ${r.perfects} perfect · ${r.taps} taps`;
   $('r-mode').textContent = daily ? `Daily ${daily.day}` : mode.noRecord ? 'Test run (no record)' : 'Practice';
   $('r-best').textContent = '';
+  social.hideResult();
 
   if (daily) {
     $('r-best').textContent = 'Checking score…';
@@ -185,7 +192,8 @@ async function finish() {
       const out = await finishDaily(daily.token, taps, r);
       if (out.ok && out.daily) {
         const d = out.daily;
-        $('r-best').textContent = `Score confirmed ✓${d.rank ? ` · #${d.rank} of ${d.players} today` : ''}${out.improved ? '' : d.best ? ` · best planet ${d.best.label ?? d.best.planet}` : ''}`;
+        const friends = social.onDailyResult(out);
+        $('r-best').textContent = `Score confirmed ✓${d.rank ? ` · #${d.rank} of ${d.players} today` : ''}${friends}${out.improved ? '' : d.best ? ` · best planet ${d.best.label ?? d.best.planet}` : ''}`;
         setDaily(d);
       } else {
         $('r-best').textContent = out.ok ? 'Score confirmed ✓' : `Score not accepted (${out.reason})`;

@@ -7,11 +7,13 @@
  * - Cada 60 s o al ocultarse: segundos con la app visible, Practice empezadas y pausas.
  */
 import type { Result } from '../rules/index.ts';
-import { type DailyState, sendEvents, sendPractice, session, trackingOn } from './api.ts';
+import { type DailyState, sendEvents, sendPractice, session, type SessionOut, trackingOn } from './api.ts';
 import type { TestMode } from './env.ts';
 
 export interface Tracker {
   readonly on: boolean;
+  /** respuesta entera de /api/session (null fuera de Telegram, en prueba o si falló) */
+  session(): Promise<SessionOut | null>;
   /** estado del Daily que trajo la sesión (null si no hay) */
   daily(): Promise<DailyState | null>;
   /** el servidor dice que esta persona ya vio el tutorial (null si no se sabe) */
@@ -52,6 +54,7 @@ export function makeTracker(mode: TestMode): Tracker {
 
   return {
     on,
+    session() { return sess; },
     async daily() { return (await sess)?.daily ?? null; },
     async tutorialDone() { const r = await sess; return r?.ok ? !!r.tutorialDone : null; },
     tutorial(how) { if (on) sendEvents({ [how]: 1 }, true).catch(() => {}); },

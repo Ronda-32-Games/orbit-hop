@@ -5,7 +5,7 @@ export const API_URL: string = typeof __API_URL__ === 'string' ? __API_URL__ : '
 
 interface TgWebApp {
   initData: string;
-  initDataUnsafe?: { start_param?: string };
+  initDataUnsafe?: { start_param?: string; user?: { allows_write_to_pm?: boolean } };
   ready(): void;
   expand(): void;
   disableVerticalSwipes?: () => void;
@@ -14,6 +14,14 @@ interface TgWebApp {
   showConfirm?: (msg: string, cb: (ok: boolean) => void) => void;
   showAlert?: (msg: string, cb?: () => void) => void;
   openLink?: (url: string) => void;
+  openTelegramLink?: (url: string) => void;
+  isVersionAtLeast?: (v: string) => boolean;
+  /** Bot API 8.0: manda un mensaje preparado con savePreparedInlineMessage */
+  shareMessage?: (id: string, cb?: (sent: boolean) => void) => void;
+  /** Bot API 7.8 */
+  shareToStory?: (mediaUrl: string, params?: { text?: string; widget_link?: { url: string; name?: string } }) => void;
+  /** Bot API 6.9 */
+  requestWriteAccess?: (cb?: (granted: boolean) => void) => void;
   HapticFeedback?: {
     impactOccurred(s: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft'): void;
     notificationOccurred(s: 'error' | 'success' | 'warning'): void;

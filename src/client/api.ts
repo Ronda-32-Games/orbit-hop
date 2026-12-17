@@ -4,6 +4,7 @@
  * así también sale con keepalive cuando la app se cierra.
  */
 import type { Result } from '../rules/index.ts';
+import type { Boards } from './challenge.ts';
 import { API_URL, tg } from './env.ts';
 import type { TestMode } from './env.ts';
 
@@ -26,7 +27,11 @@ async function post<T>(path: string, body: Record<string, unknown> = {}, keepali
 }
 
 export interface DailyState { day: string; attemptsAllowed: number; attemptsUsed: number; attemptsLeft: number; best: { planet: number; score: number; label: string | null } | null; rank: number | null; players: number; resetsInMs: number }
-export interface SessionOut { ok: boolean; daily?: DailyState; tutorialDone?: boolean; reason?: string }
+export interface Challenger { name: string; planet: number; label: string | null }
+export interface SessionOut {
+  ok: boolean; daily?: DailyState; tutorialDone?: boolean; reason?: string;
+  user?: { name: string }; refCode?: string; alertsOn?: boolean; canWrite?: boolean; challenger?: Challenger | null; boards?: Boards;
+}
 
 export function session(): Promise<SessionOut> {
   return post('/api/session');
@@ -38,10 +43,19 @@ export function startDaily(): Promise<DailyStart> {
   return post('/api/start', { mode: 'daily' });
 }
 
-export interface FinishOut { ok: boolean; result?: Result; reason?: string; checksumMatch?: boolean | null; improved?: boolean; daily?: DailyState }
+export interface FinishOut { ok: boolean; result?: Result; reason?: string; checksumMatch?: boolean | null; improved?: boolean; daily?: DailyState; boards?: Boards }
 
 export function finishDaily(token: string, taps: number[], r: Result): Promise<FinishOut> {
   return post('/api/finish', { token, taps, claim: { score: r.score, planet: r.planet, checksum: r.checksum } });
+}
+
+/** Tarjeta del desafío preparada por el servidor (savePreparedInlineMessage). */
+export function prepareShare(): Promise<{ ok: boolean; id?: string; reason?: string }> {
+  return post('/api/share');
+}
+
+export function setAlerts(body: { on?: boolean; canWrite?: true }): Promise<{ ok: boolean; alertsOn?: boolean; canWrite?: boolean }> {
+  return post('/api/alerts', body);
 }
 
 export function sendPractice(seed: number, taps: number[], r: Result, wallMs: number): Promise<unknown> {

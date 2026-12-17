@@ -30,6 +30,14 @@ button:focus-visible{outline:2px solid var(--cielo);outline-offset:3px}
 .links{display:flex;gap:18px;justify-content:center;font-size:11px;opacity:.6;margin-top:8px}
 .links a{color:var(--papel)}
 #m-daily{color:var(--lima)}
+#m-banner{color:var(--coral);font-weight:700}
+#b-daily.hot{box-shadow:0 0 0 3px var(--coral)}
+.board{width:min(320px,100%)}
+.tabs{display:flex;gap:6px;justify-content:center}
+button.tab{min-width:0;padding:6px 14px;font-size:12px;background:transparent;color:var(--papel);outline:1px solid rgba(242,237,227,.35)}
+button.tab.on{background:var(--papel);color:var(--tinta)}
+.board pre{margin:8px 0 0;font-size:12px;line-height:1.6;text-align:left;display:inline-block;white-space:pre;max-height:28vh;overflow-y:auto;touch-action:pan-y}
+#r-story{font-size:12px;color:var(--papel);opacity:.8}
 #tut{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top,0px) + 18px) 16px calc(env(safe-area-inset-bottom,0px) + 40px);text-align:center}
 #tut .tag{font-size:10px;letter-spacing:.12em;opacity:.6}
 #tut-cap{margin:0 0 auto;padding-top:12px;max-width:30ch;font-size:16px;font-weight:700;line-height:1.4;min-height:3em;color:var(--papel);text-shadow:0 0 12px rgba(8,8,20,.9)}
@@ -49,10 +57,12 @@ button:focus-visible{outline:2px solid var(--cielo);outline-offset:3px}
 <div id="menu" class="ov">
   <h1>Orbit Hop</h1>
   <p>Tap to let go. Land inside the field of a planet ahead. Skip planets for more points. 60 seconds.</p>
+  <p id="m-banner" hidden></p>
   <div class="row"><button id="b-daily" type="button" hidden>Daily</button><button id="b-practice" type="button">Practice</button></div>
   <p id="m-daily"></p>
   <p id="m-note"></p>
-  <p class="links"><a id="l-sound" href="#">Sound: on</a><a id="l-privacy" href="privacy.html">Privacy</a></p>
+  <div id="m-board" class="board" hidden><div class="tabs"><button type="button" class="tab" data-t="friends">Friends</button><button type="button" class="tab" data-t="world">World</button></div><pre class="lines"></pre></div>
+  <p class="links"><a id="l-sound" href="#">Sound: on</a><a id="l-alerts" href="#" hidden>Alerts: on</a><a id="l-privacy" href="privacy.html">Privacy</a></p>
 </div>
 
 <div id="tut" hidden>
@@ -68,7 +78,9 @@ button:focus-visible{outline:2px solid var(--cielo);outline-offset:3px}
   <div class="big" id="r-planet"></div>
   <p id="r-line"></p>
   <p id="r-best"></p>
-  <div class="row"><button id="b-again" type="button">Play again</button><button id="b-menu" type="button" class="alt">Menu</button></div>
+  <div class="row"><button id="b-again" type="button">Play again</button><button id="b-challenge" type="button" hidden>Challenge friends</button><button id="b-menu" type="button" class="alt">Menu</button></div>
+  <a id="r-story" href="#" hidden>Share to story</a>
+  <div id="r-board" class="board" hidden><div class="tabs"><button type="button" class="tab" data-t="friends">Friends</button><button type="button" class="tab" data-t="world">World</button></div><pre class="lines"></pre></div>
 </div>
 
 <div id="selftest" class="ov" hidden><h1>Self-test</h1><pre id="st-out"></pre><button id="b-st-close" type="button">Close</button></div>
