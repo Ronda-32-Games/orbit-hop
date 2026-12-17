@@ -114,7 +114,7 @@ export function makeSocial(store: Store) {
         banner.hidden = false;
         el('b-daily').classList.add('hot');
       }
-      if (s.boards && (best || hasOthers(s.boards))) { boards.m = s.boards; render('m'); }
+      if (s.boards && (best || hasOthers(s.boards) || s.boards.group)) { boards.m = s.boards; render('m'); }
     },
     /** Daily confirmado: tabla del resultado, botones y texto "#N friends". */
     onDailyResult(out: FinishOut): string {
