@@ -51,7 +51,3 @@ export function sendPractice(seed: number, taps: number[], r: Result, wallMs: nu
 export function sendEvents(events: Record<string, number>, keepalive: boolean): Promise<unknown> {
   return post('/api/event', { events }, keepalive);
 }
-
-export function deleteMyData(): Promise<{ ok: boolean; deleted?: boolean }> {
-  return post('/api/me/delete');
-}

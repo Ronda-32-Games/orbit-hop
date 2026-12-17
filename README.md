@@ -53,7 +53,7 @@ Cloudflare Worker + D1 (`src/server`, `migrations/`). Todo pedido del juego llev
 | `POST /api/finish` | rehace la partida, la cierra (token de un solo uso) y guarda el mejor del día |
 | `POST /api/practice` | cada Practice terminada: el servidor la rehace y la guarda (marca `clean`) |
 | `POST /api/event` | lo que avisa el juego cada 60 s: segundos visibles, Practice empezadas, pausas |
-| `POST /api/me/delete` | borra todo lo de quien pide (botón "Delete my data" del menú) |
+| `POST /api/me/delete` | borra todo lo de quien pide (el juego ya no tiene botón: el pedido llega al bot o al mail y se borra a mano) |
 | `GET /api/stats/<informe>.csv\|.json` | informes sin nombres, con `Authorization: Bearer STATS_TOKEN` |
 
 Informes: `overview`, `retention` (día 1 y 7), `funnel`, `planets` (hasta dónde llegan), `design` (perfectos, saltos, fallos por pared y asteroide, power-ups, racha, llegada al 32), `sources` (de qué link entran), `runs`, `players`. Tablero: `stats.html` en Pages (pide el STATS_TOKEN una vez). Privacidad: `privacy.html`.
@@ -63,6 +63,10 @@ El tracking corre solo dentro de Telegram y fuera del modo de prueba. Plazos (DE
 ### Publicación
 
 Un push a `main` prueba todo y publica el juego en Pages. Si el repo tiene el secreto `CLOUDFLARE_API_TOKEN`, también publica el Worker: busca o crea la base D1 `orbit-hop`, aplica las migraciones, despliega y carga los secretos. `TOKEN_SECRET` y `DAILY_SECRET` los genera solo la primera vez; `BOT_TOKEN` (el de @ronda32games_bot) y `STATS_TOKEN` salen de los secretos del repo.
+
+## Sonido
+
+Efectos y música salen de `src/client/audio.ts`, sintetizados con Web Audio: no hay archivos de audio para bajar. Qué suena con cada evento está en `src/client/cues.ts` (con pruebas en `test/sound.test.ts`). La música (La menor, 100 BPM) suena suave en el menú, completa en la partida y se acelera en los últimos 10 s. El botón "Sound" del menú la apaga y se recuerda en el teléfono.
 
 ## Assets
 

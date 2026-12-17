@@ -5,10 +5,12 @@
  */
 import { label, makeRules, newGame, RULES, resultOf, step, tap, type GameState, type Result } from '../rules/index.ts';
 import { API_URL, haptic, initTelegram, readTestMode, storage, tg } from './env.ts';
-import { dailyAvailable, deleteMyData, type DailyState, finishDaily, startDaily } from './api.ts';
+import { dailyAvailable, type DailyState, finishDaily, startDaily } from './api.ts';
 import { makeTracker } from './track.ts';
 import { PU_STYLE, Renderer } from './render.ts';
 import { runSelftest } from './selftest.ts';
+import { Sound } from './audio.ts';
+import { countdownBeep, cuesFor, musicIntensity } from './cues.ts';
 import { planTutorial, type TutorialPlan, TutorialRun } from './tutorial.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -19,6 +21,7 @@ const store = storage();
 const rules = mode.roundS !== null ? makeRules({ roundS: mode.roundS }) : RULES;
 const renderer = new Renderer($<HTMLCanvasElement>('c'));
 const track = makeTracker(mode);
+const sound = new Sound(store);
 
 type Phase = 'menu' | 'loading' | 'tutorial' | 'playing' | 'paused' | 'result';
 let phase: Phase = 'menu';
@@ -52,6 +55,7 @@ function begin(seed: number) {
   renderer.reset(s);
   startedAt = Date.now();
   phase = 'playing';
+  sound.setMode('play');
   show(null);
 }
 
@@ -161,6 +165,7 @@ async function refreshDaily() {
 
 async function finish() {
   phase = 'result';
+  sound.setMode('menu');
   const r = resultOf(s);
   show('result');
   const again = $<HTMLButtonElement>('b-again'), menu = $<HTMLButtonElement>('b-menu');
@@ -207,7 +212,7 @@ function savePracticeBest(r: Result) {
 function onPress(e: Event) {
   if (phase === 'tutorial') { e.preventDefault(); endTutorial(!tut?.done); return; }
   if (phase === 'playing') { pendingTap = true; e.preventDefault(); }
-  else if (phase === 'paused') { phase = 'playing'; last = performance.now(); acc = 0; show(null); e.preventDefault(); }
+  else if (phase === 'paused') { phase = 'playing'; sound.setMode('play'); last = performance.now(); acc = 0; show(null); e.preventDefault(); }
 }
 $('c').addEventListener('pointerdown', e => { if (e.isPrimary) onPress(e); });
 $('pause').addEventListener('pointerdown', onPress);
@@ -219,44 +224,41 @@ $('b-daily').onclick = () => { void beginDaily(); };
 $('b-again').onclick = () => (daily ? null : beginPractice());
 $('b-menu').onclick = () => { phase = 'menu'; daily = null; show('menu'); };
 $('b-st-close').onclick = () => { phase = 'menu'; show('menu'); };
-$('l-how').onclick = (e) => { e.preventDefault(); maybeTutorial(() => { phase = 'menu'; show('menu'); }, true); };
 
-// ---- privacidad y borrado (DEC-053, DEC-064) ----------------------------
+// ---- privacidad (DEC-053, DEC-064; el borrado se pide al bot) ----------------------------
 const PRIVACY_URL = new URL('privacy.html', location.href).href;
 $('l-privacy').onclick = (e) => {
   e.preventDefault();
   const w = tg();
   if (w?.openLink) w.openLink(PRIVACY_URL); else open(PRIVACY_URL, '_blank');
 };
-function confirmBox(msg: string): Promise<boolean> {
-  const w = tg();
-  if (w?.showConfirm) return new Promise(res => { try { w.showConfirm!(msg, ok => res(ok)); } catch { res(confirm(msg)); } });
-  return Promise.resolve(confirm(msg));
+// ---- sonido -------------------------------------------------------------
+// Browsers only start audio after a tap: unlock on the first one, then music starts.
+function unlockSound() {
+  sound.unlock();
+  if (phase !== 'playing') sound.setMode('menu');
 }
-function alertBox(msg: string) {
-  const w = tg();
-  try { if (w?.showAlert) { w.showAlert(msg); return; } } catch { /* nada */ }
-  alert(msg);
-}
-$('l-delete').hidden = !track.on;
-$('l-delete').onclick = async (e) => {
-  e.preventDefault();
-  if (!(await confirmBox('Delete everything Orbit Hop keeps about you? Your scores and today’s leaderboard place will be gone.'))) return;
-  try {
-    const out = await deleteMyData();
-    alertBox(out.deleted ? 'Done. Your data was deleted.' : 'Could not delete right now. Try again later.');
-    if (out.deleted) { store.set('oh.best', null); setDaily(null); }
-  } catch { alertBox('Could not reach the server. Try again later.'); }
-};
+document.addEventListener('pointerdown', unlockSound, { capture: true });
+document.addEventListener('click', (e) => {
+  unlockSound();
+  if ((e.target as HTMLElement | null)?.closest('button, .links a')) sound.click();
+}, { capture: true });
+const soundLink = $('l-sound');
+const soundLabel = () => { soundLink.textContent = `Sound: ${sound.enabled ? 'on' : 'off'}`; };
+soundLabel();
+soundLink.onclick = (e) => { e.preventDefault(); sound.setEnabled(!sound.enabled); soundLabel(); };
 
 function pause() {
   if (phase !== 'playing') return;
   phase = 'paused';
   pendingTap = false;
   track.add('pause');
+  sound.setMode('menu');
   show('pause');
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { pause(); sound.suspend(); } else sound.resume();
+});
 
 // ---- bucle --------------------------------------------------------------
 function frame(now: number) {
@@ -277,10 +279,14 @@ function frame(now: number) {
         const t = s.tick;
         if (tap(s)) { taps.push(t); haptic('tap'); }
       }
+      const before = s.ticksLeft;
       step(s);
+      const beep = countdownBeep(before, s.ticksLeft, rules.tickHz);
+      if (beep !== null) sound.beep(beep);
       acc -= DT;
       drainEvents();
     }
+    sound.setIntensity(musicIntensity(s.ticksLeft, rules.tickHz));
     if (s.ended) void finish();
     meter(d);
   }
@@ -295,6 +301,7 @@ function drainEvents() {
     if (e.type === 'capture') haptic(e.perfect ? 'good' : 'tap');
     else if (e.type === 'miss') haptic('bad');
   }
+  for (const c of cuesFor(evs, s.combo)) sound.play(c);
   renderer.onEvents(evs);
   evs.length = 0;
 }
@@ -332,6 +339,7 @@ if (mode.test) {
   (globalThis as unknown as { __oh: unknown }).__oh = {
     get s() { return s; }, get taps() { return taps; }, get phase() { return phase; },
     press() { if (phase === 'playing') pendingTap = true; },
+    sound,
   };
 }
 
