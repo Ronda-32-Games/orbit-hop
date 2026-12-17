@@ -20,10 +20,11 @@
  * queda cerrada en D1), no menos tiempo real que el de la partida, token de 30 min como mucho.
  */
 import { compareResults, RULES, RULES_VERSION, type Result, validate } from '../rules/index.ts';
+import type { BotCall } from './bot.ts';
 import type { D1, D1Stmt } from './d1.ts';
 import { REPORTS, toCsv } from './stats.ts';
 import { type TgUser, verifyInitData } from './telegram.ts';
-import { dailySeed, readTicket, signTicket, utcDay } from './token.ts';
+import { dailySeed, readTicket, refCode, signTicket, utcDay } from './token.ts';
 
 export interface Env {
   BOT_TOKEN: string;
@@ -39,7 +40,13 @@ export interface Env {
 }
 
 /** Hora actual inyectable para las pruebas. */
-export interface Deps { now: () => number }
+export interface Deps {
+  now: () => number;
+  /** Bot API; sin él se usa la real con BOT_TOKEN */
+  bot?: BotCall;
+  /** trabajo que sigue después de responder (ctx.waitUntil en producción) */
+  defer?: (p: Promise<unknown>) => void;
+}
 
 export const MAX_TICKET_AGE_MS = 30 * 60 * 1000;
 /** margen por red y redondeos al chequear la duración mínima */
@@ -76,10 +83,35 @@ function cleanSource(sp: string | null): string | null {
 // ---- base -----------------------------------------------------------------
 
 async function upsertUser(env: Env, u: TgUser, now: number) {
+  // can_write solo sube: abrir sin allows_write_to_pm no borra un permiso dado con requestWriteAccess.
   await env.DB.prepare(
-    `INSERT INTO users (id, name, lang, created_at, last_seen) VALUES (?1, ?2, ?3, ?4, ?4)
-     ON CONFLICT(id) DO UPDATE SET name = ?2, lang = ?3, last_seen = ?4`,
-  ).bind(u.id, displayName(u), (u.language_code ?? '').slice(0, 8) || null, now).run();
+    `INSERT INTO users (id, name, lang, created_at, last_seen, ref_code, can_write) VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6)
+     ON CONFLICT(id) DO UPDATE SET name = ?2, lang = ?3, last_seen = ?4, ref_code = COALESCE(ref_code, ?5), can_write = MAX(can_write, ?6)`,
+  ).bind(u.id, displayName(u), (u.language_code ?? '').slice(0, 8) || null, now,
+    await refCode(env.TOKEN_SECRET, u.id), u.allows_write_to_pm === true ? 1 : 0).run();
+}
+
+const CHALLENGE_RE = /^c_([a-z0-9]{10})$/;
+const GROUP_CHATS = new Set(['group', 'supergroup']);
+
+/** Vincula amigos por tarjeta (c_<código>) y anota el grupo. Devuelve quién desafió, si hay. */
+async function link(env: Env, uid: number, init: URLSearchParams, now: number) {
+  const chatType = init.get('chat_type'), chatInstance = init.get('chat_instance');
+  if (chatType && GROUP_CHATS.has(chatType) && chatInstance) {
+    await env.DB.prepare(`INSERT OR IGNORE INTO group_members (chat_instance, user_id, joined_at) VALUES (?1, ?2, ?3)`)
+      .bind(chatInstance.slice(0, 64), uid, now).run();
+  }
+  const m = CHALLENGE_RE.exec(init.get('start_param') ?? '');
+  if (!m) return null;
+  const from = await env.DB.prepare(`SELECT id, name FROM users WHERE ref_code = ?1`).bind(m[1]).first<{ id: number; name: string }>();
+  if (!from || from.id === uid) return null;
+  await env.DB.batch([
+    env.DB.prepare(`INSERT OR IGNORE INTO friends (user_id, friend_id, since) VALUES (?1, ?2, ?3)`).bind(uid, from.id, now),
+    env.DB.prepare(`INSERT OR IGNORE INTO friends (user_id, friend_id, since) VALUES (?1, ?2, ?3)`).bind(from.id, uid, now),
+  ]);
+  const best = await env.DB.prepare(`SELECT planet, label FROM daily_best WHERE day = ?1 AND user_id = ?2`)
+    .bind(utcDay(now), from.id).first<{ planet: number; label: string | null }>();
+  return { name: from.name, planet: best?.planet ?? 0, label: best?.label ?? null };
 }
 
 async function markActive(env: Env, uid: number, now: number, source: string | null = null) {
@@ -129,12 +161,17 @@ const RUN_SET = `score = ?3, planet = ?4, label = ?5, taps = ?6, captures = ?7, 
 
 // ---- rutas ----------------------------------------------------------------
 
-async function session(env: Env, u: TgUser, startParam: string | null, now: number) {
+async function session(env: Env, u: TgUser, init: URLSearchParams, now: number) {
   await upsertUser(env, u, now);
-  await markActive(env, u.id, now, cleanSource(startParam));
+  await markActive(env, u.id, now, cleanSource(init.get('start_param')));
   await bump(env, u.id, 'opened', now);
-  const tut = Number(await env.DB.prepare(`SELECT tutorial_done FROM users WHERE id = ?1`).bind(u.id).first('tutorial_done') ?? 0);
-  return { ok: true, user: { name: displayName(u) }, tutorialDone: tut === 1, daily: await dailyState(env, u.id, now), rulesVersion: RULES_VERSION };
+  const challenger = await link(env, u.id, init, now);
+  const me = await env.DB.prepare(`SELECT tutorial_done, ref_code, alerts_on, can_write FROM users WHERE id = ?1`).bind(u.id)
+    .first<{ tutorial_done: number; ref_code: string; alerts_on: number; can_write: number }>();
+  return {
+    ok: true, user: { name: displayName(u) }, tutorialDone: me?.tutorial_done === 1, daily: await dailyState(env, u.id, now), rulesVersion: RULES_VERSION,
+    refCode: me?.ref_code ?? '', alertsOn: me?.alerts_on === 1, canWrite: me?.can_write === 1, challenger,
+  };
 }
 
 async function startDaily(env: Env, u: TgUser, now: number) {
@@ -306,10 +343,10 @@ async function route(req: Request, env: Env, now: number): Promise<Response | ob
   const tg = await verifyInitData(initData, env.BOT_TOKEN, Math.floor(now / 1000));
   if (!tg.ok) throw new HttpError(401, `telegram_${tg.reason}`);
   const u = tg.user;
-  const startParam = new URLSearchParams(initData).get('start_param');
+  const init = new URLSearchParams(initData);
 
   switch (path) {
-    case '/api/session': return session(env, u, startParam, now);
+    case '/api/session': return session(env, u, init, now);
     case '/api/start':
       if (body.mode !== 'daily') throw new HttpError(400, 'bad_mode');
       return startDaily(env, u, now);

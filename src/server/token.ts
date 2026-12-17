@@ -38,6 +38,14 @@ export async function dailySeed(day: string, secret: string): Promise<number> {
   return ((h[0]! << 24) | (h[1]! << 16) | (h[2]! << 8) | h[3]!) >>> 0;
 }
 
+/** Código del jugador para el link de la tarjeta: 10 caracteres [a-z0-9], no revela el ID de Telegram. */
+export async function refCode(secret: string, uid: number): Promise<string> {
+  const h = await hmac(secret, `orbit-hop:ref:${uid}`);
+  let n = 0n;
+  for (let i = 0; i < 8; i++) n = (n << 8n) | BigInt(h[i]!);
+  return n.toString(36).padStart(10, '0').slice(-10);
+}
+
 export function utcDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }

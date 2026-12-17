@@ -84,3 +84,62 @@ test('borrar datos saca al jugador de amigos y grupos', async () => {
   assert.equal(rows(env, `SELECT * FROM group_members WHERE user_id = 10`).length, 0);
   assert.equal(rows(env, `SELECT * FROM group_members WHERE user_id = 11`).length, 1);
 });
+
+// ---- Task 2 -------------------------------------------------------------------
+
+test('abrir la tarjeta de otro deja a los dos como amigos', async () => {
+  const env = makeEnv(), { call } = mk(env);
+  const a = await call('/api/session', {}, T0, { uid: 10, first: 'Nacho', last: 'Rud' });
+  assert.match(a.data.refCode, /^[a-z0-9]{10}$/);
+  assert.equal(a.data.challenger, null);
+  const b = await call('/api/session', {}, T0, { uid: 11, startParam: 'c_' + a.data.refCode });
+  assert.equal(b.status, 200);
+  assert.deepEqual(rows(env, `SELECT user_id, friend_id FROM friends ORDER BY user_id`).map(r => [r.user_id, r.friend_id]), [[10, 11], [11, 10]]);
+  assert.equal(b.data.challenger.name, 'Nacho R.');
+  assert.equal(b.data.challenger.planet, 0);
+});
+
+test('abrir tu propia tarjeta no te hace amigo de vos mismo', async () => {
+  const env = makeEnv(), { call } = mk(env);
+  const a = await call('/api/session', {}, T0, 10);
+  const again = await call('/api/session', {}, T0, { uid: 10, startParam: 'c_' + a.data.refCode });
+  assert.equal(again.status, 200);
+  assert.equal(again.data.challenger, null);
+  assert.equal(rows(env, `SELECT * FROM friends`).length, 0);
+});
+
+test('abrir dos veces la misma tarjeta no duplica', async () => {
+  const env = makeEnv(), { call } = mk(env);
+  const a = await call('/api/session', {}, T0, 10);
+  await call('/api/session', {}, T0, { uid: 11, startParam: 'c_' + a.data.refCode });
+  await call('/api/session', {}, T0 + 1000, { uid: 11, startParam: 'c_' + a.data.refCode });
+  const b = await call('/api/session', {}, T0, 11);
+  await call('/api/session', {}, T0, { uid: 10, startParam: 'c_' + b.data.refCode });
+  assert.equal(rows(env, `SELECT * FROM friends`).length, 2);
+});
+
+test('abrir desde un grupo anota al jugador en ese grupo', async () => {
+  const env = makeEnv(), { call } = mk(env);
+  await call('/api/session', {}, T0, { uid: 10, chatType: 'group', chatInstance: '-555' });
+  await call('/api/session', {}, T0, { uid: 11, chatType: 'supergroup', chatInstance: '-555' });
+  await call('/api/session', {}, T0, { uid: 12, chatType: 'private', chatInstance: '-777' });
+  assert.deepEqual(rows(env, `SELECT chat_instance, user_id FROM group_members ORDER BY user_id`).map(r => [r.chat_instance, r.user_id]), [['-555', 10], ['-555', 11]]);
+});
+
+test('allows_write_to_pm guarda el permiso del bot', async () => {
+  const env = makeEnv(), { call } = mk(env);
+  const a = await call('/api/session', {}, T0, { uid: 10, write: true });
+  assert.equal(a.data.canWrite, true);
+  assert.equal(a.data.alertsOn, true);
+  assert.equal(rows(env, `SELECT can_write FROM users WHERE id = 10`)[0].can_write, 1);
+  const b = await call('/api/session', {}, T0, 10);
+  assert.equal(b.data.canWrite, true, 'abrir sin el campo no baja el permiso');
+});
+
+test('código inválido se ignora', async () => {
+  const env = makeEnv(), { call } = mk(env);
+  const a = await call('/api/session', {}, T0, { uid: 10, startParam: 'c_zzzzzzzzzz' });
+  assert.equal(a.status, 200);
+  assert.equal(a.data.challenger, null);
+  assert.equal(rows(env, `SELECT * FROM friends`).length, 0);
+});
