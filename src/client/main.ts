@@ -240,6 +240,14 @@ $('l-privacy').onclick = (e) => {
   const w = tg();
   if (w?.openLink) w.openLink(PRIVACY_URL); else open(PRIVACY_URL, '_blank');
 };
+
+// ---- canal público (redes → juego → canal) ------------------------------
+const CHANNEL_URL = 'https://t.me/ronda32g';
+$('r-channel').onclick = (e) => {
+  e.preventDefault();
+  const w = tg();
+  if (w?.openTelegramLink) w.openTelegramLink(CHANNEL_URL); else open(CHANNEL_URL, '_blank');
+};
 // ---- sonido -------------------------------------------------------------
 // Browsers only start audio after a tap: unlock on the first one, then music starts.
 function unlockSound() {
