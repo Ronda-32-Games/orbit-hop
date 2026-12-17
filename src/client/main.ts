@@ -62,6 +62,10 @@ function begin(seed: number) {
 }
 
 async function beginDaily() {
+  if (!dailyAvailable(mode)) {
+    $('m-note').textContent = mode.noRecord ? 'No Daily in test runs (seed or round).' : 'Open Orbit Hop from Telegram to play the Daily.';
+    return;
+  }
   if (maybeTutorial(() => { void beginDaily(); })) return;
   phase = 'loading';
   $('m-note').textContent = 'Loading today’s Daily…';
@@ -144,11 +148,10 @@ function tutorialFrame() {
   TUT.finger.hidden = t.done;
 }
 
-/** Botón del Daily con los intentos que quedan (DEC-052: 3 por día). */
+/** Botón del Daily con los intentos que quedan (DEC-052: 3 por día). Siempre visible: sin datos dice "Daily". */
 function setDaily(st: DailyState | null) {
   const b = $<HTMLButtonElement>('b-daily');
-  if (!st) { b.hidden = true; return; }
-  b.hidden = false;
+  if (!st) { b.disabled = false; b.textContent = 'Daily'; return; }
   b.disabled = st.attemptsLeft <= 0;
   b.textContent = st.attemptsLeft > 0 ? `Daily · ${st.attemptsLeft} left` : 'Daily · back tomorrow';
   const best = st.best ? `Today: planet ${st.best.label ?? st.best.planet}${st.rank ? ` · #${st.rank} of ${st.players}` : ''}` : '';
@@ -162,11 +165,8 @@ async function refreshDaily() {
     social.onSession(sess);
     return setDaily(sess?.daily ?? null);
   }
-  // modo de prueba: sin sesión, solo se mira que el servidor responda
-  try {
-    const ok = (await fetch(API_URL + '/api/health')).ok;
-    $('b-daily').hidden = !ok;
-  } catch { $('b-daily').hidden = true; }
+  // modo de prueba: sin sesión; si el servidor no responde, tocar Daily lo dice
+  setDaily(null);
 }
 
 async function finish() {
@@ -353,7 +353,6 @@ if (mode.test) {
 
 // ---- arranque -----------------------------------------------------------
 $('ms').hidden = !mode.test;
-$('b-daily').hidden = true;
 void refreshDaily();
 if (mode.selftest) {
   const r = runSelftest();
