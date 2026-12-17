@@ -20,7 +20,7 @@
  * queda cerrada en D1), no menos tiempo real que el de la partida, token de 30 min como mucho.
  */
 import { compareResults, RULES, RULES_VERSION, type Result, validate } from '../rules/index.ts';
-import type { BotCall } from './bot.ts';
+import { alertRecipients, type BotCall, botCall, sendAlerts } from './bot.ts';
 import { boards } from './boards.ts';
 import type { D1, D1Stmt } from './d1.ts';
 import { REPORTS, toCsv } from './stats.ts';
@@ -198,7 +198,7 @@ async function startDaily(env: Env, u: TgUser, now: number) {
   return { ok: true, seed, day: st.day, token, rulesVersion: RULES_VERSION, attemptsLeft: st.attemptsLeft - 1 };
 }
 
-async function finishDaily(env: Env, u: TgUser, body: Record<string, unknown>, now: number) {
+async function finishDaily(env: Env, u: TgUser, body: Record<string, unknown>, now: number, deps: Deps) {
   const t = await readTicket(String(body.token ?? ''), env.TOKEN_SECRET);
   if (!t) throw new HttpError(400, 'bad_token');
   if (t.uid !== u.id) throw new HttpError(403, 'wrong_user');
@@ -237,6 +237,10 @@ async function finishDaily(env: Env, u: TgUser, body: Record<string, unknown>, n
   }
   if (eventsOn(env)) stmts.push(bumpStmt(env, u.id, 'daily_finish', now));
   await env.DB.batch(stmts);
+  if (improved) {
+    const to = await alertRecipients(env.DB, u.id, t.day, prev, r);
+    if (to.length) later(deps, sendAlerts(env.DB, deps.bot ?? botCall(env.BOT_TOKEN), displayName(u), r.label || String(r.planet), to));
+  }
   const st = await dailyState(env, u.id, now);
   if (st.attemptsLeft === 0) await bump(env, u.id, 'no_attempts', now);
   return { ok: true, result: r, checksumMatch: out.checksumMatch, day: t.day, improved, daily: st, boards: await boards(env.DB, u.id, t.day) };
@@ -333,7 +337,23 @@ async function readBody(req: Request): Promise<Record<string, unknown>> {
   } catch { throw new HttpError(400, 'bad_json'); }
 }
 
-async function route(req: Request, env: Env, now: number): Promise<Response | object> {
+/** Corre p después de responder; un error ahí no rompe la respuesta. */
+function later(deps: Deps, p: Promise<unknown>) {
+  const safe = p.catch(e => console.error('deferred', e));
+  if (deps.defer) deps.defer(safe);
+}
+
+async function alerts(env: Env, uid: number, body: Record<string, unknown>) {
+  const { on, canWrite } = body;
+  if ((on !== undefined && typeof on !== 'boolean') || (canWrite !== undefined && canWrite !== true)) throw new HttpError(400, 'bad_alerts');
+  if (typeof on === 'boolean') await env.DB.prepare(`UPDATE users SET alerts_on = ?2 WHERE id = ?1`).bind(uid, on ? 1 : 0).run();
+  if (canWrite === true) await env.DB.prepare(`UPDATE users SET can_write = 1 WHERE id = ?1`).bind(uid).run();
+  const me = await env.DB.prepare(`SELECT alerts_on, can_write FROM users WHERE id = ?1`).bind(uid).first<{ alerts_on: number; can_write: number }>();
+  if (!me) throw new HttpError(404, 'no_user');
+  return { ok: true, alertsOn: me.alerts_on === 1, canWrite: me.can_write === 1 };
+}
+
+async function route(req: Request, env: Env, now: number, deps: Deps): Promise<Response | object> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   if (req.method === 'GET' && path === '/api/health') return { ok: true, day: utcDay(now), rulesVersion: RULES_VERSION };
@@ -352,7 +372,8 @@ async function route(req: Request, env: Env, now: number): Promise<Response | ob
     case '/api/start':
       if (body.mode !== 'daily') throw new HttpError(400, 'bad_mode');
       return startDaily(env, u, now);
-    case '/api/finish': return finishDaily(env, u, body, now);
+    case '/api/finish': return finishDaily(env, u, body, now, deps);
+    case '/api/alerts': return alerts(env, u.id, body);
     case '/api/boards': return { ok: true, boards: await boards(env.DB, u.id, utcDay(now)) };
     case '/api/practice': return practice(env, u, body, now);
     case '/api/event': return report(env, u, body, now);
@@ -380,7 +401,7 @@ export async function handle(req: Request, env: Env, deps: Deps = { now: () => D
     new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...cors } });
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
   try {
-    const out = await route(req, env, deps.now());
+    const out = await route(req, env, deps.now(), deps);
     if (out instanceof Response) {
       for (const [k, v] of Object.entries(cors)) out.headers.set(k, v);
       return out;
@@ -394,8 +415,8 @@ export async function handle(req: Request, env: Env, deps: Deps = { now: () => D
 }
 
 export default {
-  fetch(req: Request, env: Env): Promise<Response> {
-    return handle(req, env);
+  fetch(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
+    return handle(req, env, { now: () => Date.now(), defer: p => ctx.waitUntil(p) });
   },
   async scheduled(_ev: unknown, env: Env): Promise<void> {
     await purge(env, Date.now());
