@@ -51,7 +51,7 @@ export const PRACTICE_MAX_PER_DAY = 200;
 const MAX_BODY = 32 * 1024;
 const DAY_MS = 86400000;
 /** Tablas con datos de una persona. Si se agrega una con user_id y no está acá, falla una prueba. */
-export const USER_TABLES = ['runs', 'daily_best', 'activity', 'events'] as const;
+export const USER_TABLES = ['runs', 'daily_best', 'activity', 'events', 'friends', 'group_members'] as const;
 /** Lo que el juego puede avisar y el máximo por pedido (manda cada 60 s como mucho). */
 export const REPORTED: Record<string, number> = { app_seconds: 900, practice_start: 30, pause: 60, tutorial_done: 1, tutorial_skip: 1 };
 
@@ -255,6 +255,7 @@ async function report(env: Env, u: TgUser, body: Record<string, unknown>, now: n
 async function deleteMe(env: Env, uid: number) {
   await env.DB.batch([
     ...USER_TABLES.map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?1`).bind(uid)),
+    env.DB.prepare(`DELETE FROM friends WHERE friend_id = ?1`).bind(uid),
     env.DB.prepare(`DELETE FROM users WHERE id = ?1`).bind(uid),
   ]);
   return { ok: true, deleted: true };
