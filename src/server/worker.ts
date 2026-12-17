@@ -346,14 +346,21 @@ function later(deps: Deps, p: Promise<unknown>) {
 /** Prepara la tarjeta del desafío; el juego la manda con WebApp.shareMessage(id). */
 async function share(env: Env, uid: number, now: number, deps: Deps) {
   const me = await env.DB.prepare(
-    `SELECT u.name, u.ref_code, b.planet, b.label FROM users u JOIN daily_best b ON b.user_id = u.id AND b.day = ?2 WHERE u.id = ?1`,
-  ).bind(uid, utcDay(now)).first<{ name: string; ref_code: string | null; planet: number; label: string | null }>();
+    `SELECT u.name, u.ref_code, u.share_key, u.share_id, u.share_exp, b.planet, b.label
+     FROM users u JOIN daily_best b ON b.user_id = u.id AND b.day = ?2 WHERE u.id = ?1`,
+  ).bind(uid, utcDay(now)).first<{ name: string; ref_code: string | null; share_key: string | null; share_id: string | null; share_exp: number | null; planet: number; label: string | null }>();
   if (!me || !me.ref_code) throw new HttpError(409, 'no_daily');
-  const res = await (deps.bot ?? botCall(env.BOT_TOKEN))('savePreparedInlineMessage',
-    cardMessage(uid, now, me.name, me.label || String(me.planet), me.ref_code));
-  const id = (res.result as { id?: unknown } | undefined)?.id;
-  if (!res.ok || typeof id !== 'string') throw new HttpError(502, 'bot');
-  return { ok: true, id };
+  const label = me.label || String(me.planet);
+  // Una tarjeta por día y planeta: tocar de nuevo reusa la misma y no gasta el límite del bot.
+  const key = `${utcDay(now)}:${label}`;
+  if (me.share_key === key && me.share_id && (me.share_exp ?? 0) * 1000 > now + 60_000) return { ok: true, id: me.share_id };
+  const res = await (deps.bot ?? botCall(env.BOT_TOKEN))('savePreparedInlineMessage', cardMessage(uid, now, me.name, label, me.ref_code));
+  const out = res.result as { id?: unknown; expiration_date?: unknown } | undefined;
+  if (!res.ok || typeof out?.id !== 'string') throw new HttpError(502, 'bot');
+  if (typeof out.expiration_date === 'number') {
+    await env.DB.prepare(`UPDATE users SET share_key = ?2, share_id = ?3, share_exp = ?4 WHERE id = ?1`).bind(uid, key, out.id, out.expiration_date).run();
+  }
+  return { ok: true, id: out.id };
 }
 
 async function alerts(env: Env, uid: number, body: Record<string, unknown>) {

@@ -4,13 +4,15 @@
  * Si algo de Telegram falta o falla, se cae al link simple sin mostrar error.
  */
 import { type FinishOut, prepareShare, type SessionOut, setAlerts } from './api.ts';
-import { bannerText, boardLines, type Boards, cardText, fallbackShareUrl, gameLink, STORY_IMAGE, storyText } from './challenge.ts';
+import { bannerText, boardLines, type Boards, cardText, fallbackShareUrl, gameLink, STORY_IMAGE, storyText, withTimeout } from './challenge.ts';
 import { tg } from './env.ts';
 
 interface Store { get<T>(k: string): T | null; set(k: string, v: unknown): void }
 type Where = 'm' | 'r';
 type Tab = 'friends' | 'world';
 const ASKED_WRITE = 'oh.askedWrite';
+/** si el servidor no arma la tarjeta en este tiempo, se usa el link simple */
+const SHARE_TIMEOUT_MS = 3000;
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const hasOthers = (b: Boards) => b.friends.some(r => !r.me);
@@ -50,12 +52,19 @@ export function makeSocial(store: Store) {
     });
   }
 
+  let sharing = false;
   async function challenge() {
+    if (sharing) return; // doble toque: una sola tarjeta
+    sharing = true;
+    try { await shareCard(); } finally { sharing = false; }
+  }
+
+  async function shareCard() {
     await askWrite();
     const w = tg();
     if (w?.shareMessage && w.isVersionAtLeast?.('8.0')) {
       try {
-        const out = await prepareShare();
+        const out = await withTimeout(prepareShare(), SHARE_TIMEOUT_MS);
         if (out.ok && out.id) { w.shareMessage(out.id); return; }
       } catch { /* respaldo */ }
     }

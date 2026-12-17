@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bannerText, boardLines, cardText, fallbackShareUrl, gameLink, parseChallenge, storyText } from '../src/client/challenge.ts';
+import { withTimeout, bannerText, boardLines, cardText, fallbackShareUrl, gameLink, parseChallenge, storyText } from '../src/client/challenge.ts';
 
 test('parseChallenge reconoce solo c_<10 caracteres>', () => {
   assert.equal(parseChallenge('c_ab12cd34ef'), 'ab12cd34ef');
@@ -35,4 +35,9 @@ test('filas de la tabla con You y puntos de relleno', () => {
     { name: 'Juan B.', planet: 18, label: null, score: 900, me: false },
     { name: 'Bartholomew Z.', planet: 12, label: '12', score: 10, me: false },
   ]), ['1. You ........ 21', '2. Juan B. .... 18', '3. Bartholom .. 12']);
+});
+
+test('withTimeout corta una promesa colgada y deja pasar una rápida', async () => {
+  await assert.rejects(withTimeout(new Promise(() => {}), 20), /timeout/);
+  assert.equal(await withTimeout(Promise.resolve(7), 20), 7);
 });

@@ -50,6 +50,11 @@ export async function alertRecipients(db: D1, uid: number, day: string, prev: Sc
     .results.map(r => ({ id: r.id, planet: r.planet, label: r.label }));
 }
 
+/** Nombre que el bot puede mostrar: si parece un link o una cuenta, "A friend" (el bot no difunde links ajenos). */
+export function safeName(name: string): string {
+  return /https?:|t\.me|telegram\.(me|dog)|@|www\.|\.[a-z]{2,}(\/|\s|$)/i.test(name) ? 'A friend' : name;
+}
+
 export function alertText(name: string, theirLabel: string, yourLabel: string): string {
   return `${name} just beat you in today's Orbit Hop: planet ${theirLabel} vs your ${yourLabel}. Take it back!`;
 }
@@ -58,7 +63,7 @@ export function alertText(name: string, theirLabel: string, yourLabel: string): 
 export async function sendAlerts(db: D1, bot: BotCall, name: string, label: string, to: Recipient[]): Promise<number> {
   let sent = 0;
   for (const r of to) {
-    const res = await bot('sendMessage', { chat_id: r.id, text: alertText(name, label, r.label ?? String(r.planet)), reply_markup: PLAY_BUTTON(GAME_LINK) });
+    const res = await bot('sendMessage', { chat_id: r.id, text: alertText(safeName(name), label, r.label ?? String(r.planet)), reply_markup: PLAY_BUTTON(GAME_LINK) });
     if (res.ok) sent++;
     else if (res.status === 403) await db.prepare(`UPDATE users SET can_write = 0 WHERE id = ?1`).bind(r.id).run();
     else if (res.status === 429) break;
@@ -76,10 +81,10 @@ export function cardCaption(name: string, label: string): string {
 /** Mensaje de la tarjeta para savePreparedInlineMessage: foto, texto y ▶ Play con c_<código>. */
 export function cardMessage(uid: number, now: number, name: string, label: string, code: string) {
   return {
-    user_id: uid, allow_user_chats: true, allow_group_chats: true, allow_channel_chats: true,
+    user_id: uid, allow_user_chats: true, allow_group_chats: true,
     result: {
       type: 'photo', id: `c${uid}-${now}`, photo_url: CARD_IMAGE, thumbnail_url: CARD_IMAGE,
-      caption: cardCaption(name, label), reply_markup: PLAY_BUTTON(`${GAME_LINK}?startapp=c_${code}`),
+      caption: cardCaption(safeName(name), label), reply_markup: PLAY_BUTTON(`${GAME_LINK}?startapp=c_${code}`),
     },
   };
 }

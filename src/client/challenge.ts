@@ -31,6 +31,14 @@ export function storyText(label: string): string {
   return `I reached planet ${label} in today's Orbit Hop. Can you beat it? ${GAME_LINK.replace('https://', '')}`;
 }
 
+/** Rechaza con 'timeout' si p no termina en ms (para no dejar al jugador esperando). */
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((ok, fail) => {
+    const t = setTimeout(() => fail(new Error('timeout')), ms);
+    p.then(v => { clearTimeout(t); ok(v); }, e => { clearTimeout(t); fail(e); });
+  });
+}
+
 export function fallbackShareUrl(link: string, text: string): string {
   return `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`;
 }

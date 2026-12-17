@@ -310,6 +310,7 @@ test('arma la tarjeta con foto, texto y botón Play con el código del que desaf
   assert.equal(b.user_id, 10);
   assert.equal(b.allow_user_chats, true);
   assert.equal(b.allow_group_chats, true);
+  assert.notEqual(b.allow_channel_chats, true, 'en canales cualquiera que toque quedaría amigo de quien la puso');
   assert.equal(b.result.type, 'photo');
   assert.equal(b.result.photo_url, 'https://ronda-32-games.github.io/orbit-hop/share-card.jpg');
   assert.equal(b.result.thumbnail_url, 'https://ronda-32-games.github.io/orbit-hop/share-card.jpg');
@@ -331,4 +332,27 @@ test('si Telegram falla responde 502', async () => {
   const { end } = await playDaily(10);
   const res = await call('/api/share', {}, end, 10);
   assert.deepEqual([res.status, res.data.reason], [502, 'bot']);
+});
+
+// ---- Revisión final -------------------------------------------------------------
+
+test('un nombre con link no llega al aviso: dice A friend', async () => {
+  const env = makeEnv(), fb = fakeBot(), { playDaily } = mk(env, fb.bot);
+  const e = await expected();
+  seed(env, 11, 'Juan B.', e.planet - 1, 0); befriend(env, 10, 11);
+  await playDaily({ uid: 10, first: 't.me/scam_bot' });
+  const s = sends(fb.log);
+  assert.equal(s.length, 1);
+  assert.ok(s[0]!.body.text.startsWith('A friend just beat you'), s[0]!.body.text);
+});
+
+test('pedir la tarjeta dos veces el mismo día reusa la preparada', async () => {
+  const env = makeEnv();
+  const fb = fakeBot(() => ({ ok: true, status: 200, result: { id: 'prep-1', expiration_date: Math.floor(T0 / 1000) + 86400 } }));
+  const { call, playDaily } = mk(env, fb.bot);
+  const { end } = await playDaily(10);
+  const a = await call('/api/share', {}, end, 10);
+  const b = await call('/api/share', {}, end + 60000, 10);
+  assert.deepEqual([a.data.id, b.data.id], ['prep-1', 'prep-1']);
+  assert.equal(fb.log.filter(x => x.method === 'savePreparedInlineMessage').length, 1);
 });

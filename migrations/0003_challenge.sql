@@ -26,3 +26,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS users_ref_code ON users (ref_code);
 ALTER TABLE users ADD COLUMN alerts_on INTEGER NOT NULL DEFAULT 1;
 -- 1 = el jugador permitió que el bot le escriba (allows_write_to_pm o requestWriteAccess).
 ALTER TABLE users ADD COLUMN can_write INTEGER NOT NULL DEFAULT 0;
+-- Última tarjeta preparada (savePreparedInlineMessage): se reusa mientras sea el mismo día y planeta y no venza.
+ALTER TABLE users ADD COLUMN share_key TEXT;
+ALTER TABLE users ADD COLUMN share_id TEXT;
+ALTER TABLE users ADD COLUMN share_exp INTEGER;      -- segundos (expiration_date de Telegram)
