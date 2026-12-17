@@ -21,6 +21,7 @@
  */
 import { compareResults, RULES, RULES_VERSION, type Result, validate } from '../rules/index.ts';
 import type { BotCall } from './bot.ts';
+import { boards } from './boards.ts';
 import type { D1, D1Stmt } from './d1.ts';
 import { REPORTS, toCsv } from './stats.ts';
 import { type TgUser, verifyInitData } from './telegram.ts';
@@ -171,6 +172,7 @@ async function session(env: Env, u: TgUser, init: URLSearchParams, now: number) 
   return {
     ok: true, user: { name: displayName(u) }, tutorialDone: me?.tutorial_done === 1, daily: await dailyState(env, u.id, now), rulesVersion: RULES_VERSION,
     refCode: me?.ref_code ?? '', alertsOn: me?.alerts_on === 1, canWrite: me?.can_write === 1, challenger,
+    boards: await boards(env.DB, u.id, utcDay(now)),
   };
 }
 
@@ -237,7 +239,7 @@ async function finishDaily(env: Env, u: TgUser, body: Record<string, unknown>, n
   await env.DB.batch(stmts);
   const st = await dailyState(env, u.id, now);
   if (st.attemptsLeft === 0) await bump(env, u.id, 'no_attempts', now);
-  return { ok: true, result: r, checksumMatch: out.checksumMatch, day: t.day, improved, daily: st };
+  return { ok: true, result: r, checksumMatch: out.checksumMatch, day: t.day, improved, daily: st, boards: await boards(env.DB, u.id, t.day) };
 }
 
 async function practice(env: Env, u: TgUser, body: Record<string, unknown>, now: number) {
@@ -351,6 +353,7 @@ async function route(req: Request, env: Env, now: number): Promise<Response | ob
       if (body.mode !== 'daily') throw new HttpError(400, 'bad_mode');
       return startDaily(env, u, now);
     case '/api/finish': return finishDaily(env, u, body, now);
+    case '/api/boards': return { ok: true, boards: await boards(env.DB, u.id, utcDay(now)) };
     case '/api/practice': return practice(env, u, body, now);
     case '/api/event': return report(env, u, body, now);
     case '/api/me/delete': return deleteMe(env, u.id);

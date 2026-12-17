@@ -143,3 +143,59 @@ test('código inválido se ignora', async () => {
   assert.equal(a.data.challenger, null);
   assert.equal(rows(env, `SELECT * FROM friends`).length, 0);
 });
+
+// ---- Task 3 -------------------------------------------------------------------
+
+const D0 = '2026-11-01';
+function seed(env: ReturnType<typeof makeEnv>, uid: number, name: string, planet: number, score: number, at = 1, day = D0) {
+  env.DB.raw.prepare(`INSERT OR IGNORE INTO users (id, name, created_at, last_seen, can_write) VALUES (?1, ?2, 1, 1, 1)`).run(uid, name);
+  env.DB.raw.prepare(`INSERT OR REPLACE INTO daily_best (day, user_id, planet, score, label, run_id, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`)
+    .run(day, uid, planet, score, String(planet), `r${uid}${day}`, at);
+}
+function befriend(env: ReturnType<typeof makeEnv>, a: number, b: number) {
+  env.DB.raw.prepare(`INSERT OR IGNORE INTO friends (user_id, friend_id, since) VALUES (?1, ?2, 1), (?2, ?1, 1)`).run(a, b);
+}
+function group(env: ReturnType<typeof makeEnv>, chat: string, ...uids: number[]) {
+  for (const u of uids) env.DB.raw.prepare(`INSERT OR IGNORE INTO group_members (chat_instance, user_id, joined_at) VALUES (?1, ?2, 1)`).run(chat, u);
+}
+
+test('Friends muestra a vos y a tus amigos con puntaje hoy, en orden de ranking', async () => {
+  const env = makeEnv(), { call } = mk(env);
+  seed(env, 10, 'Me', 12, 900); seed(env, 11, 'Friend', 15, 100); seed(env, 12, 'Mate', 12, 950);
+  seed(env, 13, 'Stranger', 30, 5000);
+  env.DB.raw.prepare(`INSERT INTO users (id, name, created_at, last_seen) VALUES (14, 'Idle', 1, 1)`).run();
+  befriend(env, 10, 11); befriend(env, 10, 14); group(env, '-1', 10, 12);
+  const r = await call('/api/boards', {}, T0, 10);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.boards.friends.map((x: any) => [x.name, x.planet, x.me]), [['Friend', 15, false], ['Mate', 12, false], ['Me', 12, true]]);
+  assert.equal(r.data.boards.friendRank, 3);
+  assert.equal(r.data.boards.world[0].name, 'Stranger');
+  const s = await call('/api/session', {}, T0, 10);
+  assert.equal(s.data.boards.friends.length, 3);
+});
+
+test('World trae hasta 50', async () => {
+  const env = makeEnv(), { call } = mk(env);
+  for (let i = 0; i < 55; i++) seed(env, 100 + i, `P${i}`, i, i * 10);
+  const r = await call('/api/boards', {}, T0, 10);
+  assert.equal(r.data.boards.world.length, 50);
+  assert.equal(r.data.boards.world[0].name, 'P54');
+  assert.equal(r.data.boards.friendRank, null);
+  assert.deepEqual(r.data.boards.friends, []);
+});
+
+test('puntajes de ayer no cuentan', async () => {
+  const env = makeEnv(), { call } = mk(env);
+  seed(env, 11, 'Old', 40, 9000, 1, '2026-10-31'); befriend(env, 10, 11);
+  const r = await call('/api/boards', {}, T0, 10);
+  assert.deepEqual(r.data.boards.world, []);
+  assert.deepEqual(r.data.boards.friends, []);
+});
+
+test('terminar el Daily devuelve los rankings', async () => {
+  const env = makeEnv(), { playDaily } = mk(env);
+  const { f } = await playDaily(10);
+  assert.equal(f.data.boards.friends.length, 1);
+  assert.equal(f.data.boards.friends[0].me, true);
+  assert.equal(f.data.boards.friendRank, 1);
+});
