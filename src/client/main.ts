@@ -54,11 +54,20 @@ function newSeed(): number {
   return a[0]!;
 }
 
+/** show a big GO! on the next real start (right after the demo) */
+let goNext = false;
+function showGo() {
+  const g = $('go');
+  g.hidden = true; void g.offsetWidth; g.hidden = false;
+  setTimeout(() => { g.hidden = true; }, 1000);
+}
+
 function begin(seed: number) {
   s = newGame(seed, rules, true);
   taps = []; pendingTap = false; acc = START_ACC(DT); last = performance.now();
   fpsMin = 999; fps = 0; frameStats.reset();
   renderer.reset(s);
+  if (goNext) { goNext = false; showGo(); }
   startedAt = Date.now();
   phase = 'playing';
   sound.setMode('play');
@@ -138,10 +147,10 @@ function endTutorial(skipped: boolean) {
   }
   const next = afterTut;
   afterTut = null;
-  if (next) next(); else { phase = 'menu'; show('menu'); }
+  if (next) { goNext = true; next(); } else { phase = 'menu'; show('menu'); }
 }
 
-const TUT = { cap: $('tut-cap'), finger: $('tut-finger') };
+const TUT = { cap: $('tut-cap'), finger: $('tut-finger'), go: $('tut-go') };
 function tutorialFrame() {
   const t = tut!;
   TUT.cap.textContent = t.caption;
@@ -150,6 +159,8 @@ function tutorialFrame() {
   TUT.finger.classList.toggle('press', soon || t.tapFlash > 0);
   TUT.finger.classList.toggle('flash', t.tapFlash > 0);
   TUT.finger.hidden = t.done;
+  TUT.go.textContent = t.done ? 'Play!' : 'Skip demo';
+  TUT.go.classList.toggle('ready', t.done);
 }
 
 /** Botón del Daily con los intentos que quedan (DEC-052: 3 por día). Siempre visible: sin datos dice "Daily". */
@@ -222,13 +233,14 @@ function savePracticeBest(r: Result) {
 
 // ---- entrada ------------------------------------------------------------
 function onPress(e: Event) {
-  if (phase === 'tutorial') { e.preventDefault(); endTutorial(!tut?.done); return; }
+  // The demo is not a game: taps do nothing; only its button leaves it.
+  if (phase === 'tutorial') { e.preventDefault(); return; }
   if (phase === 'playing') { pendingTap = true; e.preventDefault(); }
   else if (phase === 'paused') { phase = 'playing'; sound.setMode('play'); last = performance.now(); acc = START_ACC(DT); show(null); e.preventDefault(); }
 }
 $('c').addEventListener('pointerdown', e => { if (e.isPrimary) onPress(e); });
 $('pause').addEventListener('pointerdown', onPress);
-$('tut').addEventListener('pointerdown', onPress);
+$('tut-go').addEventListener('click', () => { if (phase === 'tutorial') endTutorial(!tut?.done); });
 addEventListener('keydown', e => { if (e.code === 'Space') onPress(e); });
 
 $('b-practice').onclick = beginPractice;

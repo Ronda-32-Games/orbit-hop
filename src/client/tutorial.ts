@@ -105,7 +105,7 @@ export class TutorialRun {
     // el texto del próximo paso aparece 1,25 s antes del toque, después de dejar leer el anterior
     if (nx && nx.tick - s.tick === 75) this.caption = nx.caption;
     this.nextTapIn = nx ? ((nx.tick - s.tick) * 1000) / s.rules.tickHz : null;
-    if (!nx && s.tick >= this.plan.endTick) { this.done = true; this.caption = 'Your turn! Tap to start.'; }
+    if (!nx && s.tick >= this.plan.endTick) { this.done = true; this.caption = 'Your turn! Press Play.'; }
   }
 }
 
