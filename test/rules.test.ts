@@ -99,3 +99,17 @@ test('el replay entra holgado en el CPU de un Worker gratis (10 ms)', () => {
   console.log(`  replay promedio: ${per.toFixed(2)} ms`);
   assert.ok(per < 5, `${per} ms por partida`);
 });
+
+test('atracción: un planeta cercano curva la nave hacia él sin cambiar su velocidad', async () => {
+  const { newGame, pullStep } = await import('../src/rules/sim.ts');
+  const { makeRules } = await import('../src/rules/config.ts');
+  const s = newGame(1, makeRules());
+  const n = { ...s.cur, x: 100, y: 40, f: 50 };
+  const f = { x: 0, y: 0, vx: 1, vy: 0 };
+  pullStep(s, f, [{ n, depth: 1, perp: 0 }]);
+  assert.ok(f.vy > 0, 'se curva hacia el planeta');
+  assert.ok(Math.abs(f.vx * f.vx + f.vy * f.vy - 1) < 1e-12, 'misma velocidad');
+  const far = { x: 0, y: 0, vx: 1, vy: 0 };
+  pullStep(s, far, [{ n: { ...n, x: 1000 }, depth: 1, perp: 0 }]);
+  assert.deepEqual([far.vx, far.vy], [1, 0], 'lejos no tira');
+});

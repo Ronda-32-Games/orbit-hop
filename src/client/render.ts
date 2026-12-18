@@ -5,7 +5,7 @@
  * así que acá sí se puede usar Math.*.
  */
 import {
-  astPos, fieldOf, kids, label, launchDir, puPos, shipOnOrbit, wallRadius,
+  astPos, fieldOf, kids, label, launchDir, predictPath, puPos, shipOnOrbit, wallRadius,
   type GameState, type PNode, type PuType, type SimEvent,
 } from '../rules/index.ts';
 
@@ -191,10 +191,12 @@ export class Renderer {
 
     // ── Mira de lanzamiento ───────────────────────────────────────────────
     if (s.aim > 0 && !s.fly) {
-      const d = launchDir(s);
+      const path = predictPath(s);
       x.strokeStyle = 'rgba(220,200,255,.45)'; x.setLineDash([2, 9]);
       x.lineWidth = 1;
-      x.beginPath(); x.moveTo(ship.x, ship.y); x.lineTo(ship.x + d.x * wr, ship.y + d.y * wr); x.stroke();
+      x.beginPath(); x.moveTo(ship.x, ship.y);
+      for (const q of path) x.lineTo(q.x, q.y);
+      x.stroke();
       x.setLineDash([]);
     }
 

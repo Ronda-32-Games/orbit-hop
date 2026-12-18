@@ -12,6 +12,8 @@
  * - Perfecto (pasa cerca del centro): combo +0,5 hasta x3; desde el 3.º seguido
  *   +1 s cada uno, tope +5 s por partida.
  * - ¡32!: +500 y +3 s una vez. Camino B: puntos x2.
+ * - Atracción: los planetas de adelante tiran de la nave dentro de pullR x su
+ *   campo. Solo curva la dirección; la velocidad no cambia.
  * - Power-ups: gravedad (campos x1,6 por 3 saltos), escudo (rompés un
  *   asteroide), mira (línea de tiro 2 tiros), cámara lenta (3 s; órbita y
  *   asteroides a 0,45, el reloj sigue normal).
@@ -129,6 +131,22 @@ export function wallRadius(s: GameState): number {
   return m + s.rules.wallPad;
 }
 
+/** Recorrido que haría la nave si se toca ahora (para la mira): puntos cada `every` ticks. */
+export function predictPath(s: GameState, maxTicks = 90, every = 3): { x: number; y: number }[] {
+  const p = shipOnOrbit(s), d = launchDir(s);
+  const f = { x: p.x, y: p.y, vx: d.x, vy: d.y };
+  const cand: Cand[] = ahead(s.cur, s.rules).map(({ n, depth }) => ({ n, depth, perp: 0 }));
+  const wr = wallRadius(s), wr2 = wr * wr, v = s.rules.shipV * s.rules.dt;
+  const out = [{ x: f.x, y: f.y }];
+  for (let i = 1; i <= maxTicks; i++) {
+    pullStep(s, f, cand);
+    f.x += f.vx * v; f.y += f.vy * v;
+    if (i % every === 0) out.push({ x: f.x, y: f.y });
+    if (dist2(f.x, f.y, s.cur.x, s.cur.y) > wr2) break;
+  }
+  return out;
+}
+
 export function canTap(s: GameState): boolean {
   return !s.ended && s.fly === null;
 }
@@ -183,8 +201,36 @@ export function step(s: GameState): void {
   }
 }
 
+/**
+ * Atracción de un tick: cada planeta alcanzable tira hacia su centro con fuerza
+ * pullK (px/s²) que baja en línea recta hasta 0 en pullR x su campo. Después se
+ * vuelve a normalizar la dirección: la nave nunca acelera ni frena.
+ */
+export function pullStep(s: GameState, f: { x: number; y: number; vx: number; vy: number }, cand: readonly Cand[]): void {
+  const r = s.rules;
+  if (r.pullK <= 0) return;
+  let ax = 0, ay = 0;
+  for (const c of cand) {
+    const dx = c.n.x - f.x, dy = c.n.y - f.y;
+    const R = fieldOf(s, c.n) * r.pullR;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= R * R || d2 < 1) continue;
+    const d = dsqrt(d2);
+    const a = r.pullK * (1 - d / R) / d;
+    ax += dx * a;
+    ay += dy * a;
+  }
+  if (ax === 0 && ay === 0) return;
+  const k = r.dt / r.shipV;
+  const vx = f.vx + ax * k, vy = f.vy + ay * k;
+  const m = dsqrt(vx * vx + vy * vy);
+  f.vx = vx / m;
+  f.vy = vy / m;
+}
+
 function flyStep(s: GameState) {
   const r = s.rules, f = s.fly!;
+  pullStep(s, f, f.cand);
   const v = r.shipV * r.dt;
   f.x += f.vx * v;
   f.y += f.vy * v;
@@ -227,6 +273,8 @@ function flyStep(s: GameState) {
   for (const c of f.cand) {
     const fe = fieldOf(s, c.n);
     const cap = fe * r.captureDistFrac;
+    // la trayectoria se curva: la distancia al centro se mide sobre el rumbo actual
+    c.perp = Math.abs((c.n.x - f.x) * f.vy - (c.n.y - f.y) * f.vx);
     if (c.perp < fe && dist2(f.x, f.y, c.n.x, c.n.y) < cap * cap) {
       capture(s, c, fe);
       return;

@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "oh-rules-1",
+  "rulesVersion": "oh-rules-2",
   "tickHz": 60,
 
   "roundS": 60,
@@ -19,6 +19,9 @@
   "orbitR": 38,
   "shipV": 520,
   "shipR": 7,
+
+  "pullK": 900,
+  "pullR": 2.6,
 
   "wallPad": 140,
   "reach": 3,
